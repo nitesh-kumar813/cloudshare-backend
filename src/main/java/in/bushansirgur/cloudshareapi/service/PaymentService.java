@@ -76,78 +76,163 @@ public class PaymentService {
         }
     }
 
-    public PaymentDTO verifyPayment(PaymentVerificationDTO request) {
-        try {
-            ProfileDocument currentProfile = profileService.getCurrentProfile();
-            String clerkId = currentProfile.getClerkId();
+//    public PaymentDTO verifyPayment(PaymentVerificationDTO request) {
+//        try {
+//            ProfileDocument currentProfile = profileService.getCurrentProfile();
+//            String clerkId = currentProfile.getClerkId();
+//
+//            String data = request.getRazorpay_order_id()+ "|" +request.getRazorpay_payment_id();
+//            String generatedSignature = generateHmacSha256Signature(data, razorpayKeySecret);
+//            if (!generatedSignature.equals(request.getRazorpay_signature())) {
+//                updateTransactionStatus(request.getRazorpay_order_id(), "FAILED", request.getRazorpay_payment_id(), null);
+//                return PaymentDTO.builder()
+//                        .success(false)
+//                        .message("Payment signature verification failed")
+//                        .build();
+//            }
+//
+//            //Add credits based on plan
+//            int creditsToAdd = 0;
+//            String plan = "BASIC";
+//
+//            switch (request.getPlanId()) {
+//                case "premium":
+//                    creditsToAdd = 500;
+//                    plan = "PREMIUM";
+//                    break;
+//                case "ultimate":
+//                    creditsToAdd = 5000;
+//                    plan = "ULTIMATE";
+//                    break;
+//            }
+//
+//            if (creditsToAdd > 0) {
+//                userCreditsService.addCredits(clerkId, creditsToAdd, plan);
+//                updateTransactionStatus(request.getRazorpay_order_id(), "SUCCESS", request.getRazorpay_payment_id(), creditsToAdd);
+//                return PaymentDTO.builder()
+//                        .success(true)
+//                        .message("Payment verified and credits added successfully")
+//                        .credits(userCreditsService.getUserCredits(clerkId).getCredits())
+//                        .build();
+//            } else {
+//                updateTransactionStatus(request.getRazorpay_order_id(), "FAILED", request.getRazorpay_payment_id(), null);
+//                return PaymentDTO.builder()
+//                        .success(false)
+//                        .message("Invalid plan selected")
+//                        .build();
+//            }
+//        }catch (Exception e) {
+//            try {
+//                updateTransactionStatus(request.getRazorpay_order_id(), "ERROR", request.getRazorpay_payment_id(), null);
+//            } catch (Exception ex) {
+//                throw new RuntimeException(ex);
+//            }
+//            return PaymentDTO.builder()
+//                    .success(false)
+//                    .message("Error verifying payment:"+e.getMessage())
+//                    .build();
+//        }
+//    }
+public PaymentDTO verifyPayment(PaymentVerificationDTO request) {
+    try {
+        ProfileDocument currentProfile = profileService.getCurrentProfile();
+        String clerkId = currentProfile.getClerkId();
 
-            String data = request.getRazorpay_order_id()+ "|" +request.getRazorpay_payment_id();
-            String generatedSignature = generateHmacSha256Signature(data, razorpayKeySecret);
-            if (!generatedSignature.equals(request.getRazorpay_signature())) {
-                updateTransactionStatus(request.getRazorpay_order_id(), "FAILED", request.getRazorpay_payment_id(), null);
-                return PaymentDTO.builder()
-                        .success(false)
-                        .message("Payment signature verification failed")
-                        .build();
-            }
 
-            //Add credits based on plan
-            int creditsToAdd = 0;
-            String plan = "BASIC";
+        PaymentTransaction transaction = paymentTransactionRepository
+                .findByOrderId(request.getRazorpay_order_id())
+                .orElse(null);
 
-            switch (request.getPlanId()) {
-                case "premium":
-                    creditsToAdd = 500;
-                    plan = "PREMIUM";
-                    break;
-                case "ultimate":
-                    creditsToAdd = 5000;
-                    plan = "ULTIMATE";
-                    break;
-            }
-
-            if (creditsToAdd > 0) {
-                userCreditsService.addCredits(clerkId, creditsToAdd, plan);
-                updateTransactionStatus(request.getRazorpay_order_id(), "SUCCESS", request.getRazorpay_payment_id(), creditsToAdd);
-                return PaymentDTO.builder()
-                        .success(true)
-                        .message("Payment verified and credits added successfully")
-                        .credits(userCreditsService.getUserCredits(clerkId).getCredits())
-                        .build();
-            } else {
-                updateTransactionStatus(request.getRazorpay_order_id(), "FAILED", request.getRazorpay_payment_id(), null);
-                return PaymentDTO.builder()
-                        .success(false)
-                        .message("Invalid plan selected")
-                        .build();
-            }
-        }catch (Exception e) {
-            try {
-                updateTransactionStatus(request.getRazorpay_order_id(), "ERROR", request.getRazorpay_payment_id(), null);
-            } catch (Exception ex) {
-                throw new RuntimeException(ex);
-            }
+        if (transaction != null && "SUCCESS".equals(transaction.getStatus())) {
             return PaymentDTO.builder()
                     .success(false)
-                    .message("Error verifying payment:"+e.getMessage())
+                    .message("Payment already processed")
                     .build();
         }
-    }
 
-    private void updateTransactionStatus(String razorpayOrderId, String status, String razorpayPaymentId, Integer creditsToAdd) {
-        paymentTransactionRepository.findAll().stream()
-                .filter(t -> t.getOrderId() != null && t.getOrderId().equals(razorpayOrderId))
-                .findFirst()
-                .map(transaction -> {
-                    transaction.setStatus(status);
-                    transaction.setPaymentId(razorpayPaymentId);
-                    if (creditsToAdd != null) {
-                        transaction.setCreditsAdded(creditsToAdd);
-                    }
-                    return paymentTransactionRepository.save(transaction);
-                })
-                .orElse(null);
+        String data = request.getRazorpay_order_id()+ "|" +request.getRazorpay_payment_id();
+        String generatedSignature = generateHmacSha256Signature(data, razorpayKeySecret);
+
+        if (!generatedSignature.equals(request.getRazorpay_signature())) {
+            updateTransactionStatus(request.getRazorpay_order_id(), "FAILED", request.getRazorpay_payment_id(), null);
+            return PaymentDTO.builder()
+                    .success(false)
+                    .message("Payment signature verification failed")
+                    .build();
+        }
+
+        //Add credits based on plan
+        int creditsToAdd = 0;
+        String plan = "BASIC";
+
+        switch (request.getPlanId()) {
+            case "premium":
+                creditsToAdd = 500;
+                plan = "PREMIUM";
+                break;
+            case "ultimate":
+                creditsToAdd = 5000;
+                plan = "ULTIMATE";
+                break;
+        }
+
+        if (creditsToAdd > 0) {
+            userCreditsService.addCredits(clerkId, creditsToAdd, plan);
+            updateTransactionStatus(request.getRazorpay_order_id(), "SUCCESS", request.getRazorpay_payment_id(), creditsToAdd);
+
+            return PaymentDTO.builder()
+                    .success(true)
+                    .message("Payment verified and credits added successfully")
+                    .credits(userCreditsService.getUserCredits(clerkId).getCredits())
+                    .build();
+        } else {
+            updateTransactionStatus(request.getRazorpay_order_id(), "FAILED", request.getRazorpay_payment_id(), null);
+            return PaymentDTO.builder()
+                    .success(false)
+                    .message("Invalid plan selected")
+                    .build();
+        }
+
+    } catch (Exception e) {
+        try {
+            updateTransactionStatus(request.getRazorpay_order_id(), "ERROR", request.getRazorpay_payment_id(), null);
+        } catch (Exception ex) {
+            throw new RuntimeException(ex);
+        }
+
+        return PaymentDTO.builder()
+                .success(false)
+                .message("Error verifying payment:"+e.getMessage())
+                .build();
     }
+}
+
+//    private void updateTransactionStatus(String razorpayOrderId, String status, String razorpayPaymentId, Integer creditsToAdd) {
+//        paymentTransactionRepository.findAll().stream()
+//                .filter(t -> t.getOrderId() != null && t.getOrderId().equals(razorpayOrderId))
+//                .findFirst()
+//                .map(transaction -> {
+//                    transaction.setStatus(status);
+//                    transaction.setPaymentId(razorpayPaymentId);
+//                    if (creditsToAdd != null) {
+//                        transaction.setCreditsAdded(creditsToAdd);
+//                    }
+//                    return paymentTransactionRepository.save(transaction);
+//                })
+//                .orElse(null);
+//    }
+private void updateTransactionStatus(String razorpayOrderId, String status, String razorpayPaymentId, Integer creditsToAdd) {
+    paymentTransactionRepository.findByOrderId(razorpayOrderId)
+            .map(transaction -> {
+                transaction.setStatus(status);
+                transaction.setPaymentId(razorpayPaymentId);
+                if (creditsToAdd != null) {
+                    transaction.setCreditsAdded(creditsToAdd);
+                }
+                return paymentTransactionRepository.save(transaction);
+            })
+            .orElse(null);
+}
 
     /**
      * Generate HMAC SHA256 signature for payment verification

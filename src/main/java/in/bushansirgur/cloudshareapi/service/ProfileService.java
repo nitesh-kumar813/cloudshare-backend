@@ -96,12 +96,42 @@ public class ProfileService {
         }
     }
 
+//    public ProfileDocument getCurrentProfile() {
+//        if (SecurityContextHolder.getContext().getAuthentication() == null) {
+//            throw new UsernameNotFoundException("User not authenticated");
+//        }
+//
+//        String clerkId = SecurityContextHolder.getContext().getAuthentication().getName();
+//        return profileRepository.findByClerkId(clerkId);
+//    }
+
     public ProfileDocument getCurrentProfile() {
         if (SecurityContextHolder.getContext().getAuthentication() == null) {
             throw new UsernameNotFoundException("User not authenticated");
         }
 
         String clerkId = SecurityContextHolder.getContext().getAuthentication().getName();
-        return profileRepository.findByClerkId(clerkId);
+
+        ProfileDocument profile = profileRepository.findByClerkId(clerkId);
+
+        if (profile == null) {
+            synchronized (this) {   // 🔥 important
+                profile = profileRepository.findByClerkId(clerkId);
+
+                if (profile == null) {
+                    profile = ProfileDocument.builder()
+                            .clerkId(clerkId)
+                            .credits(5)
+                            .createdAt(Instant.now())
+                            .build();
+
+                    profileRepository.save(profile);
+
+                    System.out.println("✅ New profile auto-created for: " + clerkId);
+                }
+            }
+        }
+
+        return profile;
     }
 }
